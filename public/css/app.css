@@ -827,14 +827,16 @@ body.spot-page main { max-width: none; }
 }
 .spot-player {
     display: grid;
-    grid-template-columns: min(calc(var(--cell-h) * 1.05 + 5pt), calc(var(--cell-w) * 0.34)) 1fr;
+    /* Number column as wide as the number (at least two digits, so names
+       line up down a column); the name gets the rest. */
+    grid-template-columns: max-content minmax(0, 1fr);
     align-items: center;
     min-width: 0;
     overflow: hidden;
     box-sizing: border-box;
     border-right: 0.75pt solid #999;
     border-bottom: 0.75pt solid #999;
-    padding: 0 4pt 0 0;
+    padding: 0 7pt 0 5pt;
 }
 /* Column-major flow: shade alternate rows so a number lines up with its name. */
 .spot-player:nth-child(even) { background: #ececec; }
@@ -848,10 +850,13 @@ body.spot-page main { max-width: none; }
     padding-right: 5pt;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    overflow: hidden;
+    min-width: 2ch;
 }
 .spot-text { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-.spot-first, .spot-last { white-space: nowrap; overflow: hidden; line-height: 1.08; }
+/* overflow: hidden (for names still too long at their smallest) would clip
+   descenders and accents at this tight line height: padding widens the
+   clip box, the negative margin keeps the lines as close together. */
+.spot-first, .spot-last { white-space: nowrap; overflow: hidden; line-height: 1.08; padding: 0.15em 0; margin: -0.15em 0; }
 .spot-first { font-size: min(calc(var(--cell-h) * 0.27), calc(var(--cell-w) * 0.075), 22pt); font-weight: 600; }
 .spot-last { font-size: min(calc(var(--cell-h) * 0.34), calc(var(--cell-w) * 0.095), 28pt); font-weight: 800; }
 .spot-detail {

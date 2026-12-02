@@ -114,7 +114,7 @@ $link = function (?string $team, bool $marks) use ($spotUrl): string {
     'use strict';
 
     function fit() {
-        var lines = document.querySelectorAll('.spot-num, .spot-first, .spot-last, .spot-detail');
+        var lines = document.querySelectorAll('.spot-first, .spot-last, .spot-detail');
         Array.prototype.forEach.call(lines, function (el) {
             el.style.removeProperty('font-size');
             var size = parseFloat(window.getComputedStyle(el).fontSize);
