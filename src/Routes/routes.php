@@ -678,28 +678,16 @@ return function (App $app, PDO $pdo, Renderer $view, PasswordGate $gate, AdminGa
         return rowSaved($request, $response, Url::base() . '/games/' . (int) $args['id'] . '#officials');
     });
 
-    // Printable rosters, teams side by side (like the source sheets' Roster
-    // tab). ?starters=1 prints just the starters; ?show_starters=1 marks
-    // starters and liberos (hidden by default).
-    $app->get('/games/{id}/print', function (
-        Request $request,
-        Response $response,
-        array $args
-    ) use ($view, $games, $contextBuilder) {
-        $game = $games->find((int) $args['id']);
-        if ($game === null) {
-            throw new HttpNotFoundException($request);
-        }
-
-        $startersOnly = !empty($request->getQueryParams()['starters']);
-        $showStarters = !empty($request->getQueryParams()['show_starters']);
+    // Both teams' printable data, away first (as on the sheets): school,
+    // mascot, logo, coaches, and players in jersey order (starters are
+    // flagged, not grouped) — optionally just the starters. Shared by the
+    // printed rosters and the spot sheet.
+    $printTeams = function (array $game, bool $startersOnly = false) use ($contextBuilder): array {
         $context = $contextBuilder->build($game);
         $teams = [];
-        // Away on the left, home on the right, as on the sheet.
         foreach (['away', 'home'] as $side) {
             $sideContext = $context[$side];
             $players = array_merge($sideContext['starters'], $sideContext['reserves'], $sideContext['battingOrder']);
-            // Jersey order, as on the roster page (starters are flagged, not grouped).
             usort($players, function (array $a, array $b): int {
                 $na = preg_replace('/\D/', '', (string) $a['number']);
                 $nb = preg_replace('/\D/', '', (string) $b['number']);
@@ -730,13 +718,66 @@ return function (App $app, PDO $pdo, Renderer $view, PasswordGate $gate, AdminGa
             ];
         }
 
+        return $teams;
+    };
+
+    // Printable rosters, teams side by side (like the source sheets' Roster
+    // tab). ?starters=1 prints just the starters; ?show_starters=1 marks
+    // starters and liberos (hidden by default).
+    $app->get('/games/{id}/print', function (
+        Request $request,
+        Response $response,
+        array $args
+    ) use ($view, $games, $printTeams) {
+        $game = $games->find((int) $args['id']);
+        if ($game === null) {
+            throw new HttpNotFoundException($request);
+        }
+
+        $startersOnly = !empty($request->getQueryParams()['starters']);
+        $showStarters = !empty($request->getQueryParams()['show_starters']);
+
         $html = $view->render('games/print', [
             'title' => 'Rosters — ' . $game['home_school_name'] . ' vs ' . $game['away_school_name'],
             'bodyClass' => 'print-page',
             'game' => $game,
-            'teams' => $teams,
+            'teams' => $printTeams($game, $startersOnly),
             'startersOnly' => $startersOnly,
             'showStarters' => $showStarters,
+        ]);
+        $response->getBody()->write($html);
+
+        return $response;
+    });
+
+    // Spot sheet: landscape, one page per team, big jersey numbers beside
+    // big names, so the announcer can find a name from a number at a
+    // glance. ?team=away|home prints one team; ?show_starters=1 marks
+    // starters (hidden by default, as on the printed rosters).
+    $app->get('/games/{id}/spot', function (
+        Request $request,
+        Response $response,
+        array $args
+    ) use ($view, $games, $printTeams) {
+        $game = $games->find((int) $args['id']);
+        if ($game === null) {
+            throw new HttpNotFoundException($request);
+        }
+
+        $query = $request->getQueryParams();
+        $only = in_array($query['team'] ?? '', ['away', 'home'], true) ? $query['team'] : null;
+        $teams = $printTeams($game);
+        if ($only !== null) {
+            $teams = [$only => $teams[$only]];
+        }
+
+        $html = $view->render('games/spot', [
+            'title' => 'Spot sheet — ' . $game['home_school_name'] . ' vs ' . $game['away_school_name'],
+            'bodyClass' => 'print-page spot-page',
+            'game' => $game,
+            'teams' => $teams,
+            'only' => $only,
+            'showStarters' => !empty($query['show_starters']),
         ]);
         $response->getBody()->write($html);
 

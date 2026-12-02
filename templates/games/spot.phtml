@@ -1,0 +1,165 @@
+<?php
+/**
+ * Spot sheet: landscape, one page per team, every player a cell with a big
+ * jersey number beside a big name — for finding a name from a number at a
+ * glance. Players run down the columns in jersey order. Cell size comes
+ * from App\Rendering\SpotSheetLayout; names too long for their cell are
+ * shrunk to fit by the script below.
+ */
+use App\Rendering\Abbreviate;
+use App\Rendering\SpotSheetLayout;
+
+$h = function ($value): string {
+    return htmlspecialchars((string) $value, ENT_QUOTES);
+};
+$usesLibero = !empty($game['uses_libero']);
+$spotUrl = $this->base() . '/games/' . (int) $game['id'] . '/spot';
+$link = function (?string $team, bool $marks) use ($spotUrl): string {
+    $query = array_filter(['team' => $team, 'show_starters' => $marks ? '1' : null]);
+
+    return $spotUrl . ($query !== [] ? '?' . htmlspecialchars(http_build_query($query), ENT_QUOTES) : '');
+};
+?>
+<style>
+    /* This page only: landscape (app.css's @page is the portrait roster). */
+    @page { size: letter landscape; margin: 0.35in; }
+</style>
+
+<div class="print-toolbar">
+    <a href="<?= $this->base() ?>/games/<?= (int) $game['id'] ?>">&larr; Back to game</a>
+    <span class="print-toolbar-filter">
+        <a href="<?= $link(null, $showStarters) ?>"<?= $only === null ? ' class="is-active"' : '' ?>>Both teams</a>
+        <a href="<?= $link('away', $showStarters) ?>"<?= $only === 'away' ? ' class="is-active"' : '' ?>>Away</a>
+        <a href="<?= $link('home', $showStarters) ?>"<?= $only === 'home' ? ' class="is-active"' : '' ?>>Home</a>
+    </span>
+    <form class="print-toolbar-toggle" method="get" action="<?= $spotUrl ?>">
+        <?php if ($only !== null): ?><input type="hidden" name="team" value="<?= $h($only) ?>"><?php endif; ?>
+        <label>
+            <input type="checkbox" name="show_starters" value="1"<?= $showStarters ? ' checked' : '' ?> onchange="this.form.submit()">
+            Mark starters<?= $usesLibero ? ' &amp; libero' : '' ?>
+        </label>
+        <noscript><button type="submit">Apply</button></noscript>
+    </form>
+    <button type="button" onclick="window.print()">Print</button>
+</div>
+
+<?php foreach ($teams as $team): ?>
+    <?php $layout = SpotSheetLayout::forPlayers(count($team['players'])); ?>
+<section class="spot-sheet" style="--cols: <?= $layout['columns'] ?>; --rows: <?= $layout['rows'] ?>; --cell-w: <?= $layout['cellWidth'] ?>pt; --cell-h: <?= $layout['cellHeight'] ?>pt;">
+    <header class="spot-header">
+        <?php if ($team['logo']): ?>
+            <span class="print-logo spot-logo"<?= preg_match('/^#[0-9a-fA-F]{3,8}$/', (string) $team['logoBg']) ? ' style="background:' . $h($team['logoBg']) . '"' : '' ?>>
+                <img src="<?= $h($team['logo']) ?>" alt="">
+            </span>
+        <?php endif; ?>
+        <h2>
+            <?= $h(strtoupper($team['schoolName'])) ?>
+            <span class="spot-mascot"><?= $h(strtoupper($team['mascot'])) ?></span>
+        </h2>
+        <div class="spot-coaches">
+            <?php if ($team['headCoach'] !== null): ?>
+                <p><span class="print-label">Head Coach</span> <strong><?= $h($team['headCoach']['name']) ?></strong>
+                    <?php if ($team['headCoach']['pronunciation']): ?><span class="print-pron">(<?= $h($team['headCoach']['pronunciation']) ?>)</span><?php endif; ?>
+                </p>
+            <?php endif; ?>
+            <?php if ($team['assistants'] !== []): ?>
+                <p><span class="print-label">Asst.</span>
+                    <?= $h(implode(', ', array_map(function (array $c): string {
+                        return $c['name'];
+                    }, $team['assistants']))) ?>
+                </p>
+            <?php endif; ?>
+        </div>
+        <p class="spot-game">
+            <?= $team['side'] === 'home' ? 'Home' : 'Away' ?>
+            &middot; <?= $h(date('D, M j', strtotime($game['date']))) ?>
+        </p>
+    </header>
+
+    <?php if ($team['players'] === []): ?>
+        <p class="print-empty">No players on this roster yet.</p>
+    <?php else: ?>
+    <ol class="spot-grid">
+        <?php foreach ($team['players'] as $p): ?>
+            <?php
+            $starter = $showStarters && ((bool) $p['is_starter'] || $p['batting_order'] !== null);
+            $details = array_filter([
+                Abbreviate::position($p['position'], (string) $game['sport_slug']),
+                Abbreviate::year($p['year']),
+            ], function (string $v): bool {
+                return $v !== '';
+            });
+            ?>
+        <li class="spot-player<?= $starter ? ' is-starter' : '' ?>">
+            <span class="spot-num"><?= $h($p['number']) ?></span>
+            <span class="spot-text">
+                <span class="spot-name"><?= $h($p['name']) ?></span>
+                <span class="spot-detail">
+                    <?php if ($starter): ?><span class="print-badge" title="Starter">&#9733;</span><?php endif; ?>
+                    <?php if (!empty($p['is_captain'])): ?><span class="print-badge" title="Captain">C</span><?php endif; ?>
+                    <?php if ($showStarters && $usesLibero && !empty($p['is_libero'])): ?><span class="print-badge" title="Libero">L</span><?php endif; ?>
+                    <?php if ($p['pronunciation']): ?><span class="spot-pron"><?= $h($p['pronunciation']) ?></span><?php endif; ?>
+                    <?php if ($details !== []): ?><span class="spot-pos"><?= $h(implode(' · ', $details)) ?></span><?php endif; ?>
+                </span>
+            </span>
+        </li>
+        <?php endforeach; ?>
+    </ol>
+    <?php endif; ?>
+</section>
+<?php endforeach; ?>
+
+<script>
+// Shrink anything too long for its cell until it fits. A name that still
+// doesn't fit at 80% wraps onto two lines instead, then shrinks until those
+// fit — readable beats tiny. The on-screen sheet has the printed page's
+// size, so what fits here prints.
+(function () {
+    'use strict';
+
+    // Height only counts once a name wraps (single lines' glyphs can poke
+    // a pixel past their line box without anything being cut).
+    function overflows(el) {
+        return el.scrollWidth > el.clientWidth + 1
+            || (el.classList.contains('is-wrapped') && el.scrollHeight > el.clientHeight + 1);
+    }
+
+    function shrink(el, size, min) {
+        while (overflows(el) && size > min) {
+            size *= 0.94;
+            el.style.fontSize = size + 'px';
+        }
+
+        return size;
+    }
+
+    function fit() {
+        var lines = document.querySelectorAll('.spot-num, .spot-name, .spot-detail');
+        Array.prototype.forEach.call(lines, function (el) {
+            el.style.removeProperty('font-size');
+            el.style.removeProperty('max-height');
+            el.classList.remove('is-wrapped');
+            var full = parseFloat(window.getComputedStyle(el).fontSize);
+            var size = shrink(el, full, full * (el.classList.contains('spot-name') ? 0.8 : 0.5));
+            if (el.classList.contains('spot-name') && overflows(el)) {
+                el.classList.add('is-wrapped');
+                size = full * 0.7;
+                el.style.fontSize = size + 'px';
+                // Two lines' height (line-height 1.05), recomputed as it shrinks.
+                while (size > full * 0.35) {
+                    el.style.maxHeight = (size * 2.15) + 'px';
+                    if (!overflows(el)) {
+                        break;
+                    }
+                    size *= 0.94;
+                    el.style.fontSize = size + 'px';
+                }
+            }
+        });
+    }
+
+    fit();
+    // Web fonts or logos can shift layout after first paint.
+    window.addEventListener('load', fit);
+})();
+</script>

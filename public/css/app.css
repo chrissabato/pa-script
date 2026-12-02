@@ -778,6 +778,107 @@ main ul { padding-left: 1.3rem; }
    stretched to the taller one's, its rows would grow to fill the space. */
 .print-team > table, .print-team > .print-empty { margin-top: 0.3em; align-self: start; }
 
+/* ---- Spot sheet (games/spot.phtml) -------------------------------------
+   Landscape letter, one team per page: a grid of cells, each a big jersey
+   number beside a big name, running down the columns in jersey order.
+   SpotSheetLayout sets --cols/--rows and the cell size (--cell-w/--cell-h,
+   in points) that every font size here scales from. On screen each team is
+   drawn as the printed page (11in × 8.5in, 0.35in margins). */
+
+body.spot-page main { max-width: none; }
+.spot-sheet {
+    box-sizing: border-box;
+    width: 11in;
+    height: 8.5in;
+    margin: 0 auto 1rem;
+    padding: 0.35in;
+    background: #fff;
+    color: #000;
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+.spot-header {
+    display: flex;
+    align-items: center;
+    gap: 10pt;
+    height: 44pt;
+    margin-bottom: 8pt;
+    border-bottom: 2pt solid #000;
+    padding-bottom: 4pt;
+    box-sizing: border-box;
+}
+.spot-header h2 { margin: 0; font-size: 22pt; line-height: 1; letter-spacing: 0.01em; white-space: nowrap; }
+.spot-mascot { font-size: 14pt; font-weight: 700; color: #333; margin-left: 0.2em; }
+.spot-logo.print-logo { width: 38pt; height: 38pt; }
+.spot-coaches { flex: 1; min-width: 0; font-size: 10pt; line-height: 1.25; }
+.spot-coaches p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spot-game { margin: 0; font-size: 10pt; font-weight: 700; text-align: right; white-space: nowrap; }
+
+.spot-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--cols), var(--cell-w));
+    grid-template-rows: repeat(var(--rows), var(--cell-h));
+    grid-auto-flow: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.spot-player {
+    display: grid;
+    grid-template-columns: min(calc(var(--cell-h) * 1.05 + 5pt), calc(var(--cell-w) * 0.34)) 1fr;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+    box-sizing: border-box;
+    border-right: 0.75pt solid #999;
+    border-bottom: 0.75pt solid #999;
+    padding: 0 4pt 0 0;
+}
+/* Column-major flow: shade alternate rows so a number lines up with its name. */
+.spot-player:nth-child(even) { background: #ececec; }
+.spot-player.is-starter { box-shadow: inset 0 0 0 1.5pt #000; }
+.spot-num {
+    font-size: min(calc(var(--cell-h) * 0.78), calc(var(--cell-w) * 0.2));
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    text-align: right;
+    padding-right: 5pt;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.spot-text { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.spot-name {
+    font-size: min(calc(var(--cell-h) * 0.4), calc(var(--cell-w) * 0.09), 30pt);
+    font-weight: 700;
+    line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+}
+/* Too long for one line even shrunk a little: games/spot.phtml wraps it. */
+.spot-name.is-wrapped { white-space: normal; line-height: 1.05; }
+.spot-detail {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5em;
+    font-size: min(calc(var(--cell-h) * 0.2), 11pt);
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.spot-detail .print-badge { margin: 0; font-size: 0.8em; }
+.spot-pron { font-style: italic; }
+.spot-pos { color: #444; }
+
+@media print {
+    body.spot-page main { padding: 0; }
+    .spot-sheet { width: auto; height: 7.7in; margin: 0; padding: 0; box-shadow: none; }
+    .spot-sheet + .spot-sheet { break-before: page; }
+}
+
 /* ---- Document fill (partials/roster-fill.phtml, games/fill-review.phtml) */
 
 .roster-fill.is-dragover {
