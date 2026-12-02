@@ -3,9 +3,11 @@
  * Review of a document check's suggestions (App\Fill\RosterFiller): the
  * blank fields Gemini found a value for (ticked by default) and the fields
  * where the document disagrees with the roster (unticked — the announcer
- * decides which is right). Values are editable; only ticked rows are saved.
+ * decides which is right), and the people the document lists who aren't on
+ * the roster (ticked — added as new rows). Values are editable; only ticked
+ * rows are saved.
  *
- * Expects: $game, $side, $filename, $suggestions (null on error), $error.
+ * Expects: $game, $side, $filename, $pasted, $suggestions (null on error), $error.
  */
 $rosterUrl = $this->base() . '/games/' . (int) $game['id'] . '/roster/' . htmlspecialchars($side, ENT_QUOTES);
 $fieldLabels = [
@@ -20,6 +22,34 @@ $differences = array_values(array_filter($rows, function (array $row): bool {
     return $row['current'] !== null;
 }));
 $hasEvidence = array_filter(array_column($rows, 'evidence')) !== [];
+$newPlayers = $suggestions['newPlayers'] ?? [];
+$newCoaches = $suggestions['newCoaches'] ?? [];
+$source = $filename !== '' ? htmlspecialchars($filename, ENT_QUOTES) : ($pasted ? 'the pasted text' : 'a document');
+
+// Not on the roster: one editable row per person, ticked to add.
+$additionsTable = function (string $kind, array $people, array $fields) use ($fieldLabels): void {
+    $fieldLabels['title'] = 'Title';
+    ?>
+    <div class="table-scroll">
+    <table class="roster-table fill-review fill-additions">
+        <tr>
+            <th class="cell-center">Add</th>
+            <?php foreach ($fields as $field): ?><th><?= $fieldLabels[$field] ?></th><?php endforeach; ?>
+        </tr>
+        <?php foreach ($people as $i => $person): ?>
+            <tr>
+                <td class="cell-center"><input type="checkbox" name="add[]" value="<?= $kind ?>:<?= (int) $i ?>" checked></td>
+                <?php foreach ($fields as $field): ?>
+                    <td><input type="text" name="new_<?= $kind ?>[<?= (int) $i ?>][<?= $field ?>]"
+                               value="<?= htmlspecialchars((string) $person['values'][$field], ENT_QUOTES) ?>"
+                               <?= $field === 'number' ? 'size="4"' : '' ?>></td>
+                <?php endforeach; ?>
+            </tr>
+        <?php endforeach; ?>
+    </table>
+    </div>
+    <?php
+};
 
 $table = function (array $rows, bool $checked, bool $showCurrent) use ($fieldLabels, $hasEvidence): void {
     ?>
@@ -52,16 +82,29 @@ $table = function (array $rows, bool $checked, bool $showCurrent) use ($fieldLab
 ?>
 <?php $gameTab = $side; require __DIR__ . '/../partials/game-nav.phtml'; ?>
 
-<h3>Check against <?= $filename !== '' ? htmlspecialchars($filename, ENT_QUOTES) : 'a document' ?></h3>
+<h3>Check against <?= $source ?></h3>
 
 <?php if ($error !== null): ?>
     <p class="notice notice-error"><?= htmlspecialchars($error, ENT_QUOTES) ?></p>
     <p><a href="<?= $rosterUrl ?>">&larr; Back to the roster</a></p>
-<?php elseif ($rows === []): ?>
+<?php elseif ($rows === [] && $newPlayers === [] && $newCoaches === []): ?>
     <p class="notice">The document had nothing new for this roster, and nothing on the roster disagrees with it.</p>
     <p><a href="<?= $rosterUrl ?>">&larr; Back to the roster</a></p>
 <?php else: ?>
     <form method="post" action="<?= $rosterUrl ?>/fill/apply">
+        <?php if ($newPlayers !== [] || $newCoaches !== []): ?>
+            <h4>Not on the roster (<?= count($newPlayers) + count($newCoaches) ?>)</h4>
+            <p class="hint">
+                The document lists these people but the roster doesn't have them. Ticked ones are added — untick anyone who
+                shouldn't be, or correct a value.
+            </p>
+            <?php if ($newCoaches !== []) {
+                $additionsTable('coach', $newCoaches, ['title', 'name', 'pronunciation', 'pronoun', 'seasons']);
+            } ?>
+            <?php if ($newPlayers !== []) {
+                $additionsTable('player', $newPlayers, ['number', 'name', 'pronunciation', 'position', 'year', 'hometown']);
+            } ?>
+        <?php endif; ?>
         <?php if ($differences !== []): ?>
             <h4>Differences from the document (<?= count($differences) ?>)</h4>
             <p class="hint">

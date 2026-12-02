@@ -74,10 +74,47 @@ class RosterFillerTest extends TestCase
         $this->assertFalse(RosterFiller::agrees('year', 'Jr.', 'Sr.', 'soccer'));
     }
 
-    public function testRefusesAnEmptyRoster(): void
+    public function testListsPeopleNotOnTheRosterForAnEmailedList(): void
     {
-        $this->expectException(DocumentFillException::class);
-        (new RosterFiller(new FakeModel([])))->suggest('notes.pdf', '%PDF', 'Linfield', 'soccer', [], []);
+        $model = new FakeModel([
+            'players' => [
+                ['id' => 0, 'number' => '#0', 'name' => 'Chloe Guthrie', 'pronunciation' => 'Chloe Guthrie', 'evidence' => '#0 Chloe Guthrie'],
+                ['id' => 0, 'number' => '2', 'name' => 'Jasmyne Torres'],
+                ['id' => 0, 'number' => '9', 'name' => 'Ana  Ruiz'],   // already on the roster: dropped
+                ['id' => 0, 'number' => '3', 'name' => ''],            // no name: dropped
+                ['id' => 0, 'number' => '2', 'name' => 'Jasmyne Torres'], // listed twice: once
+            ],
+            'coaches' => [
+                ['id' => 0, 'title' => 'Head Coach', 'name' => 'Tony Lalonde', 'evidence' => 'Head Coach - Tony Lalonde'],
+                ['id' => 0, 'title' => 'Assistant Coach', 'name' => 'Mike McLin', 'seasons' => 'two'],
+            ],
+        ]);
+
+        $text = "#0 Chloe Guthrie\n#2 Jasmyne Torres\n\nHead Coach - Tony Lalonde\nAsst Coach - Mike McLin\n";
+        $result = (new RosterFiller($model))->suggest('pasted.txt', $text, 'Haskell', 'basketball', $this->players, []);
+
+        $this->assertSame([
+            ['values' => ['number' => '0', 'name' => 'Chloe Guthrie', 'pronunciation' => null, 'position' => null, 'year' => null,
+                'hometown' => null], 'evidence' => '#0 Chloe Guthrie'],
+            ['values' => ['number' => '2', 'name' => 'Jasmyne Torres', 'pronunciation' => null, 'position' => null, 'year' => null,
+                'hometown' => null], 'evidence' => ''],
+        ], $result['newPlayers']);
+        $this->assertSame([
+            ['values' => ['title' => 'Head Coach', 'name' => 'Tony Lalonde', 'pronunciation' => null, 'pronoun' => null, 'seasons' => null],
+                'evidence' => 'Head Coach - Tony Lalonde'],
+            ['values' => ['title' => 'Assistant Coach', 'name' => 'Mike McLin', 'pronunciation' => null, 'pronoun' => null, 'seasons' => null],
+                'evidence' => ''],
+        ], $result['newCoaches']);
+        $this->assertSame([], $result['players']);
+        $this->assertStringContainsString('#0 Chloe Guthrie', $model->parts[0]['text']);
+    }
+
+    public function testWorksOnAnEmptyRoster(): void
+    {
+        $model = new FakeModel(['players' => [['id' => 0, 'number' => '4', 'name' => 'Lila Bible']], 'coaches' => []]);
+        $result = (new RosterFiller($model))->suggest('roster.txt', '#4 Lila Bible', 'Haskell', 'basketball', [], []);
+
+        $this->assertSame('Lila Bible', $result['newPlayers'][0]['values']['name']);
     }
 
     public function testSendsAPdfAsInlineData(): void

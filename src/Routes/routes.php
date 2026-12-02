@@ -403,6 +403,7 @@ return function (App $app, PDO $pdo, Renderer $view, PasswordGate $gate, AdminGa
             'rosterImport' => $program !== null ? $rosterImportUrl($program, (string) $game['date']) : null,
             'fillEnabled' => ($_ENV['GEMINI_API_KEY'] ?? '') !== '',
             'filled' => isset($request->getQueryParams()['filled']) ? (int) $request->getQueryParams()['filled'] : null,
+            'added' => (int) ($request->getQueryParams()['added'] ?? 0),
         ]);
         $response->getBody()->write($html);
 
@@ -504,25 +505,35 @@ return function (App $app, PDO $pdo, Renderer $view, PasswordGate $gate, AdminGa
             if ($apiKey === '') {
                 throw new DocumentFillException('Document fill isn\'t set up: GEMINI_API_KEY is missing from the server\'s .env.');
             }
+            // Pasted text (a list emailed by a team without a website) or an uploaded file.
+            $pasted = trim((string) (((array) $request->getParsedBody())['text'] ?? ''));
             $file = $request->getUploadedFiles()['document'] ?? null;
-            if ($file === null || $file->getError() === UPLOAD_ERR_NO_FILE) {
-                throw new DocumentFillException('Choose a PDF or Word document to upload.');
+            if ($file !== null && $file->getError() !== UPLOAD_ERR_NO_FILE) {
+                if (in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+                    || $file->getSize() > RosterFiller::MAX_BYTES) {
+                    throw new DocumentFillException('That file is too large to upload (the server allows '
+                        . ini_get('upload_max_filesize') . '; Gemini up to ' . (RosterFiller::MAX_BYTES >> 20) . ' MB).');
+                }
+                if ($file->getError() !== UPLOAD_ERR_OK) {
+                    throw new DocumentFillException('The upload failed (error ' . $file->getError() . '). Try again.');
+                }
+                $filename = (string) $file->getClientFilename();
+                $bytes = (string) $file->getStream();
+            } elseif ($pasted !== '') {
+                if (strlen($pasted) > RosterFiller::MAX_BYTES) {
+                    throw new DocumentFillException('That\'s too much text to read at once.');
+                }
+                $filename = 'pasted.txt';
+                $bytes = $pasted;
+            } else {
+                throw new DocumentFillException('Choose a PDF, Word or text file to upload, or paste the text.');
             }
-            if (in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
-                || $file->getSize() > RosterFiller::MAX_BYTES) {
-                throw new DocumentFillException('That file is too large to upload (the server allows '
-                    . ini_get('upload_max_filesize') . '; Gemini up to ' . (RosterFiller::MAX_BYTES >> 20) . ' MB).');
-            }
-            if ($file->getError() !== UPLOAD_ERR_OK) {
-                throw new DocumentFillException('The upload failed (error ' . $file->getError() . '). Try again.');
-            }
-            $filename = (string) $file->getClientFilename();
 
             set_time_limit(180); // CPU time only; GeminiClient caps the wall-clock wait
             $filler = new RosterFiller(GeminiClient::fromEnv($_ENV));
             $suggestions = $filler->suggest(
                 $filename,
-                (string) $file->getStream(),
+                $bytes,
                 (string) ($game[$side . '_school_name'] ?? ucfirst($side) . ' team'),
                 (string) ($game['sport_slug'] ?? ''),
                 $players,
@@ -532,8 +543,12 @@ return function (App $app, PDO $pdo, Renderer $view, PasswordGate $gate, AdminGa
             $error = $e->getMessage();
         }
 
+        if ($filename === 'pasted.txt' && $pasted !== '') {
+            $filename = '';
+        }
         $response->getBody()->write($view->render('games/fill-review', [
-            'title' => 'Check against ' . ($filename !== '' ? $filename : 'a document'),
+            'title' => 'Check against ' . ($filename !== '' ? $filename : 'the pasted text'),
+            'pasted' => $pasted !== '' && $filename === '',
             'game' => $game,
             'side' => $side,
             'filename' => $filename,
@@ -574,8 +589,44 @@ return function (App $app, PDO $pdo, Renderer $view, PasswordGate $gate, AdminGa
             $filled += $changed ? 1 : 0;
         }
 
+        // People from the document who weren't on the roster, ticked to add.
+        $added = 0;
+        $additions = (array) ($data['add'] ?? []);
+        foreach ((array) ($data['new_player'] ?? []) as $i => $row) {
+            $row = (array) $row;
+            $name = RosterFiller::clean('name', (string) ($row['name'] ?? ''));
+            if (!in_array('player:' . $i, $additions, true) || $name === null) {
+                continue;
+            }
+            $player = ['name' => (string) $name];
+            foreach (['number', 'pronunciation', 'position', 'year', 'hometown'] as $field) {
+                $player[$field] = (string) RosterFiller::clean($field, (string) ($row[$field] ?? ''));
+            }
+            $gameRosters->createPlayer((int) $snapshot['id'], $player);
+            $added++;
+        }
+        $sortOrder = count($gameRosters->coachesFor((int) $snapshot['id']));
+        foreach ((array) ($data['new_coach'] ?? []) as $i => $row) {
+            $row = (array) $row;
+            $name = RosterFiller::clean('name', (string) ($row['name'] ?? ''));
+            if (!in_array('coach:' . $i, $additions, true) || $name === null) {
+                continue;
+            }
+            $seasons = RosterFiller::clean('seasons', (string) ($row['seasons'] ?? ''));
+            $gameRosters->createCoach(
+                (int) $snapshot['id'],
+                (string) $name,
+                (string) RosterFiller::clean('pronunciation', (string) ($row['pronunciation'] ?? '')),
+                (string) RosterFiller::clean('title', (string) ($row['title'] ?? '')),
+                ++$sortOrder,
+                (string) RosterFiller::clean('pronoun', (string) ($row['pronoun'] ?? '')),
+                is_int($seasons) ? $seasons : null
+            );
+            $added++;
+        }
+
         return $response
-            ->withHeader('Location', Url::to('/games/' . (int) $game['id'] . '/roster/' . $side . '?filled=' . $filled))
+            ->withHeader('Location', Url::to('/games/' . (int) $game['id'] . '/roster/' . $side . '?filled=' . $filled . '&added=' . $added))
             ->withStatus(302);
     });
 

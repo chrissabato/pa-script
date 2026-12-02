@@ -886,6 +886,15 @@ body.spot-page main { max-width: none; }
 
 .roster-table.fill-review td.hint { color: var(--color-text-muted); font-size: 0.85rem; white-space: normal; }
 .roster-table.fill-review td input[type="text"] { width: 100%; min-width: 18rem; box-sizing: border-box; }
+.roster-table.fill-review.fill-additions td input[type="text"] { min-width: 8rem; }
+.roster-table.fill-review.fill-additions td input[size="4"] { min-width: 3.5rem; }
+.roster-fill-form label textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+    font-weight: 400;
+    color: var(--color-text);
+}
 
 /* ---- Script template editor ------------------------------------------
    Fields sidebar | tag-coloured editor | live preview. The editor is a

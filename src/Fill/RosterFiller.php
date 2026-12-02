@@ -14,10 +14,14 @@ use App\Rendering\Spoken;
  * counts — and the ones where the document disagrees with the roster (a
  * different jersey number, spelling, class year, ...).
  *
+ * It also lists the people the document names who aren't on the roster yet,
+ * so a team that only emails a list of names ("#0 Chloe Guthrie",
+ * "Head Coach - Tony Lalonde") can fill an empty roster from it.
+ *
  * Nothing is saved here: the suggestions go to a review page, and only the
  * ones a person ticks are written (GameRosterRepository::fillPlayerField /
  * fillCoachField, which only change a field still holding the value the
- * review page showed).
+ * review page showed; additions through createPlayer / createCoach).
  */
 class RosterFiller
 {
@@ -40,9 +44,11 @@ class RosterFiller
      * @param string $sportSlug for comparing positions ("F" and "Forward" agree)
      * @param array<int, array<string, mixed>> $players game_roster_players rows
      * @param array<int, array<string, mixed>> $coaches game_roster_coaches rows
-     * @return array{players: array<int, array<string, mixed>>, coaches: array<int, array<string, mixed>>}
-     *         suggestions: ['kind', 'id', 'label', 'field', 'current', 'value', 'evidence'] per
-     *         field the document fills in (current null) or disagrees with (current = the roster's value)
+     * @return array{players: array<int, array<string, mixed>>, coaches: array<int, array<string, mixed>>,
+     *         newPlayers: array<int, array<string, mixed>>, newCoaches: array<int, array<string, mixed>>}
+     *         players/coaches: ['kind', 'id', 'label', 'field', 'current', 'value', 'evidence'] per
+     *         field the document fills in (current null) or disagrees with (current = the roster's value);
+     *         newPlayers/newCoaches: people not on the roster, ['values' => [field => value], 'evidence']
      * @throws DocumentFillException
      */
     public function suggest(
@@ -53,16 +59,14 @@ class RosterFiller
         array $players,
         array $coaches
     ): array {
-        if ($players === [] && $coaches === []) {
-            throw new DocumentFillException('This roster has no players or coaches yet — import or add them first.');
-        }
-
         $parts = [$this->documentPart($filename, $bytes), ['text' => self::prompt($teamName, $players, $coaches)]];
         $answer = $this->model->generateJson($parts, self::schema());
 
         return [
             'players' => self::collect($answer['players'] ?? [], $players, self::PLAYER_FIELDS, 'player', $sportSlug),
             'coaches' => self::collect($answer['coaches'] ?? [], $coaches, self::COACH_FIELDS, 'coach', $sportSlug),
+            'newPlayers' => self::additions($answer['players'] ?? [], $players, self::PLAYER_FIELDS),
+            'newCoaches' => self::additions($answer['coaches'] ?? [], $coaches, array_merge(['title'], self::COACH_FIELDS)),
         ];
     }
 
@@ -143,7 +147,7 @@ class RosterFiller
         } elseif ($extension === 'doc') {
             throw new DocumentFillException('Old Word .doc files can\'t be read — open it in Word and save it as .docx or PDF.');
         } else {
-            throw new DocumentFillException('Upload a PDF or a Word (.docx) file.');
+            throw new DocumentFillException('Upload a PDF, a Word (.docx) or a plain text (.txt) file, or paste the text.');
         }
         if (trim($text) === '') {
             throw new DocumentFillException('That document has no text in it to read.');
@@ -170,9 +174,10 @@ class RosterFiller
 
         return <<<PROMPT
 You are helping a college sports public-address announcer prepare for a game.
-The document above (game notes, a pronunciation guide, or a media guide) is
-about {$teamName}. Below is that team's roster as currently entered, as JSON;
-a null field is missing.
+The document above (game notes, a pronunciation guide, a media guide, or just
+a list of players and coaches) is about {$teamName}. Below is that team's
+roster as currently entered, as JSON; a null field is missing. The roster may
+be empty.
 
 For each player and coach on the roster, report what the document says about
 them, for every field below — whether the roster has it or not, so missing
@@ -197,7 +202,18 @@ person whose number (or name spelling) differs in the document still matches
 when the rest makes it clear it's the same person — report the document's
 number or spelling so the difference shows. If you aren't sure the document
 means the same person, leave them out. Return each person by their roster
-"id". Only give values the document actually states; use "" for anything it
+"id".
+
+Also return everyone on this team's playing roster or coaching staff that the
+document lists but who isn't on the roster, with "id": 0 and every field the
+document gives for them. That covers coaches only (head, associate and
+assistant coaches, volunteer assistants): leave out athletic directors,
+trainers, managers, sports information staff and the like. For these coaches
+also give "title" as the document has it, with abbreviations written out
+("Asst Coach" is "Assistant Coach"). A document that only lists names and
+numbers still counts: report each person in it.
+
+Only give values the document actually states; use "" for anything it
 doesn't. For each person give "evidence": the short phrase from the document
 you took the values from (for a pronunciation, the pronunciation-guide line,
 not the roster line).
@@ -231,7 +247,10 @@ PROMPT;
 
         return [
             'type' => 'OBJECT',
-            'properties' => ['players' => $person(self::PLAYER_FIELDS), 'coaches' => $person(self::COACH_FIELDS)],
+            'properties' => [
+                'players' => $person(self::PLAYER_FIELDS),
+                'coaches' => $person(array_merge(['title'], self::COACH_FIELDS)),
+            ],
             'required' => ['players', 'coaches'],
         ];
     }
@@ -285,6 +304,51 @@ PROMPT;
         }
 
         return $suggestions;
+    }
+
+    /**
+     * People the model returned with id 0: on the document, not on the
+     * roster. A name is required, and anyone whose name matches someone
+     * already on the roster is dropped (the model should have matched them).
+     *
+     * @param mixed $found
+     * @param array<int, array<string, mixed>> $rows
+     * @param string[] $fields
+     * @return array<int, array{values: array<string, mixed>, evidence: string}>
+     */
+    private static function additions($found, array $rows, array $fields): array
+    {
+        $taken = [];
+        foreach ($rows as $row) {
+            $taken[] = (string) $row['name'];
+        }
+
+        $additions = [];
+        foreach (is_array($found) ? $found : [] as $item) {
+            if (!is_array($item) || (int) ($item['id'] ?? 0) !== 0) {
+                continue;
+            }
+            $values = [];
+            foreach ($fields as $field) {
+                $values[$field] = self::clean($field, (string) ($item[$field] ?? ''));
+            }
+            $name = (string) $values['name'];
+            if ($name === '') {
+                continue;
+            }
+            foreach ($taken as $other) {
+                if (self::sameWords($name, $other)) {
+                    continue 2;
+                }
+            }
+            if ($values['pronunciation'] !== null && self::sameWords((string) $values['pronunciation'], $name)) {
+                $values['pronunciation'] = null;
+            }
+            $taken[] = $name;
+            $additions[] = ['values' => $values, 'evidence' => trim((string) ($item['evidence'] ?? ''))];
+        }
+
+        return $additions;
     }
 
     private static function sameWords(string $a, string $b): bool

@@ -28,7 +28,10 @@ $lineupPositions = ['pitcher', 'catcher', 'first base', 'second base', 'third ba
 <?php endif; ?>
 
 <?php if ($filled !== null): ?>
-    <p class="notice">Updated <?= $filled ?> field<?= $filled === 1 ? '' : 's' ?> from the document.</p>
+    <p class="notice">
+        <?php if ($added > 0): ?>Added <?= $added ?> <?= $added === 1 ? 'person' : 'people' ?><?= $filled > 0 ? ' and updated ' . $filled . ' field' . ($filled === 1 ? '' : 's') : '' ?> from the document.
+        <?php else: ?>Updated <?= $filled ?> field<?= $filled === 1 ? '' : 's' ?> from the document.<?php endif; ?>
+    </p>
 <?php endif; ?>
 <?php require __DIR__ . '/../partials/roster-fill.phtml'; ?>
 

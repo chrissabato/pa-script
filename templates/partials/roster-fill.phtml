@@ -15,20 +15,25 @@
     <form method="post" enctype="multipart/form-data" class="roster-import-url roster-fill-form"
           action="<?= $this->base() ?>/games/<?= (int) $game['id'] ?>/roster/<?= htmlspecialchars($side, ENT_QUOTES) ?>/fill">
         <label>Game notes or pronunciation guide
-            <input type="file" name="document" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required>
+            <input type="file" name="document" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain">
+        </label>
+        <label>or paste the text (e.g. a roster a team emailed)
+            <textarea name="text" rows="4"></textarea>
         </label>
         <button type="submit">Check the roster</button>
     </form>
     <p class="hint">
-        Drop a PDF or Word (.docx) file here, or choose one, and Gemini looks for what's blank below — pronunciations, coaches' seasons,
-        positions, years, hometowns — and for anything the document says differently (numbers, spellings, years, ...). You review
-        every suggestion before anything is saved; differences are only changed if you tick them.
+        Drop a PDF, Word (.docx) or text file here, choose one, or paste the text, and Gemini looks for what's blank below —
+        pronunciations, coaches' seasons, positions, years, hometowns — for anything the document says differently (numbers,
+        spellings, years, ...) and for people it lists who aren't on the roster yet. You review every suggestion before anything
+        is saved; differences are only changed if you tick them.
     </p>
     <script>
         (function () {
             var panel = document.querySelector('.roster-fill');
             var form = panel.querySelector('.roster-fill-form');
             var input = form.querySelector('input[type=file]');
+            var text = form.querySelector('textarea');
             var button = form.querySelector('button');
             var submitting = false;
 
@@ -44,7 +49,7 @@
 
             form.addEventListener('submit', function (e) {
                 e.preventDefault();
-                if (input.files.length) {
+                if (input.files.length || text.value.trim() !== '') {
                     submit();
                 }
             });
