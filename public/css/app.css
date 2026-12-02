@@ -780,7 +780,7 @@ main ul { padding-left: 1.3rem; }
 
 /* ---- Spot sheet (games/spot.phtml) -------------------------------------
    Landscape letter, one team per page: a grid of cells, each a big jersey
-   number beside a big name, running down the columns in jersey order.
+   number beside the first and last name on two lines, running down the columns in jersey order.
    SpotSheetLayout sets --cols/--rows and the cell size (--cell-w/--cell-h,
    in points) that every font size here scales from. On screen each team is
    drawn as the printed page (11in × 8.5in, 0.35in margins). */
@@ -851,27 +851,20 @@ body.spot-page main { max-width: none; }
     overflow: hidden;
 }
 .spot-text { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-.spot-name {
-    font-size: min(calc(var(--cell-h) * 0.4), calc(var(--cell-w) * 0.09), 30pt);
-    font-weight: 700;
-    line-height: 1.1;
-    white-space: nowrap;
-    overflow: hidden;
-}
-/* Too long for one line even shrunk a little: games/spot.phtml wraps it. */
-.spot-name.is-wrapped { white-space: normal; line-height: 1.05; }
+.spot-first, .spot-last { white-space: nowrap; overflow: hidden; line-height: 1.08; }
+.spot-first { font-size: min(calc(var(--cell-h) * 0.27), calc(var(--cell-w) * 0.075), 22pt); font-weight: 600; }
+.spot-last { font-size: min(calc(var(--cell-h) * 0.34), calc(var(--cell-w) * 0.095), 28pt); font-weight: 800; }
 .spot-detail {
     display: flex;
     align-items: baseline;
     gap: 0.5em;
-    font-size: min(calc(var(--cell-h) * 0.2), 11pt);
+    font-size: min(calc(var(--cell-h) * 0.16), 11pt);
     line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
 }
 .spot-detail .print-badge { margin: 0; font-size: 0.8em; }
 .spot-pron { font-style: italic; }
-.spot-pos { color: #444; }
 
 @media print {
     body.spot-page main { padding: 0; }

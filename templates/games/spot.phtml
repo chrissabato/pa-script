@@ -1,12 +1,12 @@
 <?php
 /**
  * Spot sheet: landscape, one page per team, every player a cell with a big
- * jersey number beside a big name — for finding a name from a number at a
- * glance. Players run down the columns in jersey order. Cell size comes
- * from App\Rendering\SpotSheetLayout; names too long for their cell are
- * shrunk to fit by the script below.
+ * jersey number beside the first and last name on two big lines — for
+ * finding a name from a number at a glance. Players run down the columns
+ * in jersey order. Cell size comes from App\Rendering\SpotSheetLayout;
+ * lines too long for their cell are shrunk to fit by the script below.
  */
-use App\Rendering\Abbreviate;
+use App\Rendering\NameParts;
 use App\Rendering\SpotSheetLayout;
 
 $h = function ($value): string {
@@ -83,24 +83,22 @@ $link = function (?string $team, bool $marks) use ($spotUrl): string {
         <?php foreach ($team['players'] as $p): ?>
             <?php
             $starter = $showStarters && ((bool) $p['is_starter'] || $p['batting_order'] !== null);
-            $details = array_filter([
-                Abbreviate::position($p['position'], (string) $game['sport_slug']),
-                Abbreviate::year($p['year']),
-            ], function (string $v): bool {
-                return $v !== '';
-            });
+            [$first, $last] = NameParts::split((string) $p['name']);
+            $libero = $showStarters && $usesLibero && !empty($p['is_libero']);
             ?>
         <li class="spot-player<?= $starter ? ' is-starter' : '' ?>">
             <span class="spot-num"><?= $h($p['number']) ?></span>
             <span class="spot-text">
-                <span class="spot-name"><?= $h($p['name']) ?></span>
+                <?php if ($first !== ''): ?><span class="spot-first"><?= $h($first) ?></span><?php endif; ?>
+                <span class="spot-last"><?= $h($last) ?></span>
+                <?php if ($starter || !empty($p['is_captain']) || $libero || $p['pronunciation']): ?>
                 <span class="spot-detail">
                     <?php if ($starter): ?><span class="print-badge" title="Starter">&#9733;</span><?php endif; ?>
                     <?php if (!empty($p['is_captain'])): ?><span class="print-badge" title="Captain">C</span><?php endif; ?>
-                    <?php if ($showStarters && $usesLibero && !empty($p['is_libero'])): ?><span class="print-badge" title="Libero">L</span><?php endif; ?>
+                    <?php if ($libero): ?><span class="print-badge" title="Libero">L</span><?php endif; ?>
                     <?php if ($p['pronunciation']): ?><span class="spot-pron"><?= $h($p['pronunciation']) ?></span><?php endif; ?>
-                    <?php if ($details !== []): ?><span class="spot-pos"><?= $h(implode(' · ', $details)) ?></span><?php endif; ?>
                 </span>
+                <?php endif; ?>
             </span>
         </li>
         <?php endforeach; ?>
@@ -110,50 +108,20 @@ $link = function (?string $team, bool $marks) use ($spotUrl): string {
 <?php endforeach; ?>
 
 <script>
-// Shrink anything too long for its cell until it fits. A name that still
-// doesn't fit at 80% wraps onto two lines instead, then shrinks until those
-// fit — readable beats tiny. The on-screen sheet has the printed page's
-// size, so what fits here prints.
+// Shrink any line too long for its cell until it fits. The on-screen sheet
+// has the printed page's size, so what fits here prints.
 (function () {
     'use strict';
 
-    // Height only counts once a name wraps (single lines' glyphs can poke
-    // a pixel past their line box without anything being cut).
-    function overflows(el) {
-        return el.scrollWidth > el.clientWidth + 1
-            || (el.classList.contains('is-wrapped') && el.scrollHeight > el.clientHeight + 1);
-    }
-
-    function shrink(el, size, min) {
-        while (overflows(el) && size > min) {
-            size *= 0.94;
-            el.style.fontSize = size + 'px';
-        }
-
-        return size;
-    }
-
     function fit() {
-        var lines = document.querySelectorAll('.spot-num, .spot-name, .spot-detail');
+        var lines = document.querySelectorAll('.spot-num, .spot-first, .spot-last, .spot-detail');
         Array.prototype.forEach.call(lines, function (el) {
             el.style.removeProperty('font-size');
-            el.style.removeProperty('max-height');
-            el.classList.remove('is-wrapped');
-            var full = parseFloat(window.getComputedStyle(el).fontSize);
-            var size = shrink(el, full, full * (el.classList.contains('spot-name') ? 0.8 : 0.5));
-            if (el.classList.contains('spot-name') && overflows(el)) {
-                el.classList.add('is-wrapped');
-                size = full * 0.7;
+            var size = parseFloat(window.getComputedStyle(el).fontSize);
+            var min = size * 0.45;
+            while (el.scrollWidth > el.clientWidth + 1 && size > min) {
+                size *= 0.94;
                 el.style.fontSize = size + 'px';
-                // Two lines' height (line-height 1.05), recomputed as it shrinks.
-                while (size > full * 0.35) {
-                    el.style.maxHeight = (size * 2.15) + 'px';
-                    if (!overflows(el)) {
-                        break;
-                    }
-                    size *= 0.94;
-                    el.style.fontSize = size + 'px';
-                }
             }
         });
     }
