@@ -10,6 +10,18 @@ $h = function ($value): string {
     return htmlspecialchars((string) $value, ENT_QUOTES);
 };
 $usesLibero = !empty($game['uses_libero']);
+// The legend explains only the marks that appear on the sheet.
+$hasCaptain = false;
+foreach ($teams as $team) {
+    foreach ($team['players'] as $p) {
+        $hasCaptain = $hasCaptain || !empty($p['is_captain']);
+    }
+}
+$legend = array_filter([
+    $showStarters ? '&#9733; starter' : '',
+    $hasCaptain ? 'C captain' : '',
+    $showStarters && $usesLibero ? 'L libero' : '',
+]);
 $printUrl = $this->base() . '/games/' . (int) $game['id'] . '/print';
 // Filter links keep the starter-marks toggle, and vice versa.
 $marksQuery = $showStarters ? 'show_starters=1' : '';
@@ -105,7 +117,7 @@ $marksQuery = $showStarters ? 'show_starters=1' : '';
         </section>
         <?php endforeach; ?>
     </div>
-    <p class="print-legend"><?= $showStarters ? '&#9733; starter &middot; ' : '' ?>C captain<?= $showStarters && $usesLibero ? ' &middot; L libero' : '' ?></p>
+    <?php if ($legend !== []): ?><p class="print-legend"><?= implode(' &middot; ', $legend) ?></p><?php endif; ?>
 </div>
 
 <script>
