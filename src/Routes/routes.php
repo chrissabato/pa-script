@@ -247,7 +247,7 @@ return function (App $app, PDO $pdo, Renderer $view, PasswordGate $gate, AdminGa
     $app->get('/games', function (Request $request, Response $response) use ($view, $games) {
         $html = $view->render('games/index', [
             'title' => 'Games',
-            'games' => $games->upcoming(),
+            'games' => $games->newestFirst(),
         ]);
         $response->getBody()->write($html);
 
@@ -1053,7 +1053,7 @@ return function (App $app, PDO $pdo, Renderer $view, PasswordGate $gate, AdminGa
             'snippetName' => $name,
             'editorUrl' => Url::to('/snippets/' . (int) $snippet['id']),
             'editedAt' => $snippet['edited_at'],
-            'previewGames' => array_slice(array_reverse($games->upcoming()), 0, 40),
+            'previewGames' => array_slice($games->newestFirst(), 0, 40),
             'hasDefault' => array_key_exists($name, (new DefaultTemplates())->snippets()),
             'usedBy' => $usedBy,
         ];

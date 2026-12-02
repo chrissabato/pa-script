@@ -58,6 +58,18 @@ SQL;
     }
 
     /**
+     * Every game, latest date first — the Games list.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function newestFirst(): array
+    {
+        $stmt = $this->pdo->query(self::SELECT . ' order by games.date desc, games.time_of_day desc nulls last');
+
+        return $stmt->fetchAll();
+    }
+
+    /**
      * Games on or after a date (Y-m-d, in the app's local timezone).
      *
      * @return array<int, array<string, mixed>>
